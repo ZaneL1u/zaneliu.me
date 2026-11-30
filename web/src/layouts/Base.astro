@@ -10,9 +10,14 @@ interface Props {
   title: string
   description: string
   image?: string
+  /** schema.org 结构化数据（JSON-LD），每项一个 <script type="application/ld+json"> */
+  structured?: Record<string, unknown>[]
 }
 
-const { lang, title, description, image = '/avatar.jpg' } = Astro.props
+const { lang, title, description, image = '/avatar.jpg', structured = [] } = Astro.props
+// 嵌进 <script>：把 < 转义，避免内容里出现 </script> 截断
+const ld = structured.map(s => JSON.stringify(s).replace(/</g, '\\u003c'))
+const OG_LOCALE: Record<Lang, string> = { en: 'en_US', zh: 'zh_CN' }
 const canonical = new URL(Astro.url.pathname, Astro.site)
 const ogImage = new URL(image, Astro.site)
 ---
@@ -60,12 +65,17 @@ const ogImage = new URL(image, Astro.site)
       })()
     </script>
 
+    <meta name="robots" content="index, follow, max-image-preview:large" />
     <meta property="og:type" content="profile" />
+    <meta property="og:site_name" content="Zane Liu" />
+    <meta property="og:locale" content={OG_LOCALE[lang]} />
+    {LANGS.filter(l => l !== lang).map(l => <meta property="og:locale:alternate" content={OG_LOCALE[l]} />)}
     <meta property="og:url" content={canonical} />
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content={ogImage} />
     <meta name="twitter:card" content="summary" />
+    {ld.map(json => <script type="application/ld+json" set:html={json} />)}
   </head>
   <body>
     <slot />

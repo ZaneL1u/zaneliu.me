@@ -37,11 +37,52 @@ const games = c.games
     hours: x.hours ? hoursText(x.hours) : undefined,
     href: x.href?.startsWith('https://') ? x.href : undefined,
   }))
+// 结构化数据：告诉搜索引擎站名是「Zane Liu」、这一页是谁的主页（和 GitHub ZaneL1u 是同一个人）
+const SITE = 'https://zaneliu.me/'
+const personId = `${SITE}#person`
+const websiteId = `${SITE}#website`
+const structured = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': websiteId,
+    'name': 'Zane Liu',
+    'alternateName': ['ZaneL1u', 'zaneliu', 'zaneliu.me'],
+    'url': SITE,
+    'inLanguage': ['en', 'zh-CN'],
+    'publisher': { '@id': personId },
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'ProfilePage',
+    'url': new URL(Astro.url.pathname, Astro.site).href,
+    'name': tx(intro.title),
+    'description': tx(intro.description),
+    'inLanguage': t.htmlLang,
+    'dateModified': new Date().toISOString(),
+    'isPartOf': { '@id': websiteId },
+    'mainEntity': {
+      '@type': 'Person',
+      '@id': personId,
+      'name': 'Zane Liu',
+      'alternateName': ['ZaneL1u', 'zaneliu'],
+      'url': SITE,
+      'image': new URL('/avatar.jpg', SITE).href,
+      'email': 'mailto:hi@zaneliu.me',
+      'jobTitle': lang === 'zh' ? '软件工程师' : 'Software Engineer',
+      'description': tx(intro.lead),
+      'worksFor': { '@type': 'Organization', 'name': c.company.name, 'url': c.company.href },
+      'address': { '@type': 'PostalAddress', 'addressLocality': lang === 'zh' ? '北京' : 'Beijing', 'addressCountry': 'CN' },
+      'knowsAbout': [...c.languages.map(x => x.name), 'Web development', 'Open source'],
+      'sameAs': ['https://github.com/ZaneL1u'],
+    },
+  },
+]
 const p = c.personality
 const report = p.report
 ---
 
-<Base lang={lang} title={tx(intro.title)} description={tx(intro.description)}>
+<Base lang={lang} title={tx(intro.title)} description={tx(intro.description)} structured={structured}>
   <Toolbar lang={lang} />
   <main class="page">
     <header class="hero reveal" data-section="hero">
