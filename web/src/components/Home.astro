@@ -98,6 +98,10 @@ const report = p.report
         {intro.hello[lang][0]}<em>Zane</em>{intro.hello[lang][1]}
       </h1>
       <p class="lead">{tx(intro.lead)}</p>
+      <p class="local-time" aria-label={t.clock.label}>
+        <span class="i-ph-clock" aria-hidden="true"></span>
+        <span data-clock>{t.clock.place}</span>
+      </p>
       <nav class="social" aria-label={t.contact}>
         <a class="btn" href="https://github.com/ZaneL1u" target="_blank" rel="noopener me" data-track="github">
           <span class="i-simple-icons-github" aria-hidden="true"></span> GitHub
@@ -270,6 +274,27 @@ const report = p.report
 </Base>
 
 <script>
+  // 顶部的北京时间（东八区），每 30 秒刷新；访客不在东八区时，顺带显示访客那边的时间
+  {
+    const el = document.querySelector<HTMLElement>('[data-clock]')
+    if (el) {
+      const zh = document.documentElement.dataset.lang === 'zh'
+      // 中文 24 小时制补零（02:43），英文 12 小时制（2:43 AM）
+      const opts: Intl.DateTimeFormatOptions = { hour: zh ? '2-digit' : 'numeric', minute: '2-digit', hour12: !zh }
+      const bj = new Intl.DateTimeFormat(zh ? 'zh-CN' : 'en-US', { ...opts, timeZone: 'Asia/Shanghai' })
+      const mine = new Intl.DateTimeFormat(zh ? 'zh-CN' : 'en-US', opts)
+      const tick = () => {
+        const now = new Date()
+        const away = -now.getTimezoneOffset() !== 480
+        el.textContent = zh
+          ? `北京时间 ${bj.format(now)}（UTC+8）${away ? ` · 你那边 ${mine.format(now)}` : ''}`
+          : `${bj.format(now)} in Beijing (UTC+8)${away ? ` · ${mine.format(now)} for you` : ''}`
+      }
+      tick()
+      setInterval(tick, 30_000)
+    }
+  }
+
   // 弹窗：带 data-dialog 的按钮打开对应 <dialog>；点关闭按钮或弹窗外的遮罩关闭
   for (const btn of document.querySelectorAll<HTMLElement>('[data-dialog]')) {
     const dlg = document.getElementById(btn.dataset.dialog ?? '')
@@ -324,6 +349,16 @@ const report = p.report
     max-width: 34em;
     font-size: 1.125rem;
     color: var(--muted);
+  }
+
+  .local-time {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+    margin: 0.75rem 0 0;
+    font-size: 0.85rem;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
   }
 
   .social {

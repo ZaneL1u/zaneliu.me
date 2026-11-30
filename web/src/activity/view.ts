@@ -242,6 +242,11 @@ export function createView(lang: Lang) {
   const fmtShort = new Intl.DateTimeFormat(L.locale, { month: 'short', day: 'numeric' })
   const fmtLong = new Intl.DateTimeFormat(L.locale, { year: 'numeric', month: 'short', day: 'numeric' })
   const fmtWeekday = new Intl.DateTimeFormat(L.locale, { weekday: 'short' })
+  /** 悬停明细的标题：日期带周几，如「2026年11月21日 周六」/「Nov 21, 2026 · Sat」 */
+  const dayTitle = (date: string) => {
+    const d = parseDay(date)
+    return `${fmtLong.format(d)}${isZh ? ' ' : ' · '}${fmtWeekday.format(d)}`
+  }
   // 构建机和访客浏览器的时区可能不同：日期都按北京时间格式化
   const fmtMonthDay = new Intl.DateTimeFormat(L.locale, { month: 'short', day: 'numeric', timeZone: 'Asia/Shanghai' })
 
@@ -285,7 +290,7 @@ export function createView(lang: Lang) {
     const first = parseDay(days[0].date).getDay() // 0 = 周日，与 GitHub 一样从周日开始
     const cells: string[] = Array.from({ length: first }, () => '<i class="pad"></i>')
     for (const d of days) {
-      const text = `${fmtLong.format(parseDay(d.date))}: ${label(d)}`
+      const text = `${dayTitle(d.date)}: ${label(d)}`
       cells.push(`<i data-l="${level(value(d))}" data-d="${d.date}" aria-label="${esc(text)}"></i>`)
     }
     return cells.join('')
@@ -318,7 +323,7 @@ export function createView(lang: Lang) {
     const codeTip = (date: string) => {
       const d = byDate.get(date)
       const det = details[date]
-      const parts = [`<b>${esc(fmtLong.format(parseDay(date)))}</b>`]
+      const parts = [`<b>${esc(dayTitle(date))}</b>`]
       if (!d || !commitsOf(d))
         parts.push(`<div class="row"><span>${esc(L.noContrib)}</span></div>`)
       else
@@ -330,7 +335,7 @@ export function createView(lang: Lang) {
     const aiTip = (date: string) => {
       const d = byDate.get(date)
       const det = details[date]
-      const parts = [`<b>${esc(fmtLong.format(parseDay(date)))}</b>`]
+      const parts = [`<b>${esc(dayTitle(date))}</b>`]
       if (!d || (!d.sessions && !d.tokens))
         return parts.concat(`<div class="row"><span>${esc(L.tipNone)}</span></div>`).join('')
       for (const [t, n] of Object.entries(det?.tools ?? {}))
@@ -476,7 +481,7 @@ export function createView(lang: Lang) {
         return ''
       const items = trendSeries.map(s => ({ s, v: s.tokens[i] ?? 0 })).filter(x => x.v > 0).sort((a, b) => b.v - a.v)
       const total = items.reduce((a, x) => a + x.v, 0)
-      const parts = [`<b>${esc(fmtLong.format(parseDay(day)))}</b>`, row(L.tipTokens, compact(total))]
+      const parts = [`<b>${esc(dayTitle(day))}</b>`, row(L.tipTokens, compact(total))]
       if (items.length)
         parts.push(`<div class="sep">${esc(L.tipModels)}</div>`, ...items.map(x => `<div class="row"><span><i class="t-dot" style="background:${x.s.color}"></i>${esc(x.s.name)}</span><span>${esc(compact(x.v))}</span></div>`))
       return parts.join('')

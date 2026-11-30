@@ -10,6 +10,8 @@ export interface Copy {
   hello: [string, string]
   lead: string
   contact: string
+  /** 顶部的本地时间：没有脚本时显示 place，有脚本时显示实时时间 */
+  clock: { place: string, label: string }
   work: {
     title: string
     before: string
@@ -57,6 +59,7 @@ export const COPY: Record<Lang, Copy> = {
     hello: ['Hello, I\'m ', '.'],
     lead: 'Software engineer based in Beijing. I build things for the web, mostly in TypeScript, and lately I\'ve been getting to know Rust.',
     contact: 'Contact',
+    clock: { place: 'Beijing (UTC+8)', label: 'Local time in Beijing' },
     work: {
       title: 'Work',
       before: 'I\'m currently at',
@@ -105,6 +108,7 @@ export const COPY: Record<Lang, Copy> = {
     hello: ['你好，我是 ', '。'],
     lead: '在北京做软件开发。日常主要用 TypeScript 写 Web，最近在认真学 Rust。',
     contact: '联系方式',
+    clock: { place: '北京（UTC+8）', label: '北京时间' },
     work: {
       title: '工作',
       before: '目前在',

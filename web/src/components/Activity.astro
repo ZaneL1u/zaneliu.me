@@ -33,6 +33,7 @@ const TEXT = {
     aiTitle: 'AI, by the numbers',
     aiNote: 'I pair with AI coding agents every day. These are live numbers from my main machine, aggregated per day. No prompts, code or project names ever leave it.',
     logTitle: 'AI daily log',
+    logNote: 'Hours are Beijing time (UTC+8).',
     modelsTitle: 'Models',
     modelsNote: 'Tokens by model across everything I run: my own sessions, agents on my machines, and the platforms I host (Friday, LoopForge).',
     allTime: 'All time',
@@ -51,6 +52,7 @@ const TEXT = {
     aiTitle: 'AI 用量',
     aiNote: '我每天都和 AI 编程助手一起写代码。下面是主力机上的实时数据，按天汇总；对话内容、代码和项目名称都不会离开那台机器。',
     logTitle: 'AI 日报',
+    logNote: '时间均为北京时间（UTC+8）。',
     modelsTitle: '模型消耗',
     modelsNote: '按模型统计的 token：包括我自己的会话、跑在我机器上的代理，以及我部署的平台（Friday、LoopForge）。',
     allTime: '全部',
@@ -124,6 +126,7 @@ const TEXT = {
 
   <section class="reveal" style="--d: 5" data-section="log">
     <h2>{TEXT.logTitle}</h2>
+    <p class="note">{TEXT.logNote}</p>
     <ol class="log" data-slot="log" set:html={html('log')} />
   </section>
 
