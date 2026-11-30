@@ -50,6 +50,12 @@ export type Profile = {
     all: UsageRange
     month: UsageRange
     embeddings: { model: string, builds: number, tokens: number }[]
+    /** 近 14 天各模型每天的 token（前几个模型 + 其他） */
+    trend?: {
+      days: string[]
+      models: { model: string, tokens: number[], total: number }[]
+      other: number[] | null
+    }
   }
 }
 
@@ -182,6 +188,8 @@ export function createView(lang: Lang) {
         ago: (d: number) => (d < 1 ? '今天' : d < 2 ? '昨天' : d < 30 ? `${Math.floor(d)} 天前` : d < 365 ? `${Math.floor(d / 30)} 个月前` : `${Math.floor(d / 365)} 年前`),
         modelVal: (t: string, r: string) => `${t} token · ${r} 次请求`,
         embedding: (m: string, n: string) => `Embedding：${m}，构建索引 ${n} 次（平台没有记录 embedding 的 token 数）。`,
+        trendOther: '其他',
+        trendLabel: '近 14 天各模型每天的 token',
       }
     : {
         locale: 'en-US',
@@ -227,6 +235,8 @@ export function createView(lang: Lang) {
         ago: (d: number) => (d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)}d ago` : d < 365 ? `${Math.floor(d / 30)}mo ago` : `${Math.floor(d / 365)}y ago`),
         modelVal: (t: string, r: string) => `${t} tokens · ${r} requests`,
         embedding: (m: string, n: string) => `Embeddings: ${m}, ${n} index builds (the platform doesn't record embedding tokens).`,
+        trendOther: 'Other',
+        trendLabel: 'Daily tokens by model, last 14 days',
       }
   const num = (n: number) => n.toLocaleString(L.locale)
   const fmtShort = new Intl.DateTimeFormat(L.locale, { month: 'short', day: 'numeric' })
@@ -437,6 +447,87 @@ export function createView(lang: Lang) {
       }
     }
 
+    // ---------- 近 14 天模型趋势（堆叠柱状图） ----------
+    // 颜色先按厂商（Claude 橙、GPT 绿、Qwen 紫……），同一厂商的第二个模型起换成备用色，保证每个模型能区分
+    const SPARE_COLORS = ['#3b82f6', '#eab308', '#ec4899', '#14b8a6', '#a855f7', '#f97316', '#84cc16']
+    const OTHER_COLOR = '#8a8a8a'
+    const used = new Set<string>()
+    const seriesColor = (model: string) => {
+      const vendor = VENDOR_COLOR.find(([re]) => re.test(model))?.[1]
+      // Kimi 的品牌色接近黑色，暗色背景下看不见，不用
+      const pick = vendor && vendor !== '#1f2937' && !used.has(vendor)
+        ? vendor
+        : SPARE_COLORS.find(c => !used.has(c)) ?? OTHER_COLOR
+      used.add(pick)
+      return pick
+    }
+    const trend = u?.trend
+    const trendSeries = trend
+      ? [
+          ...trend.models.map(m => ({ name: m.model, color: seriesColor(m.model), tokens: m.tokens })),
+          ...(trend.other ? [{ name: L.trendOther, color: OTHER_COLOR, tokens: trend.other }] : []),
+        ]
+      : []
+    const trendDays = trend?.days ?? []
+    const hasTrend = trendSeries.length > 0 && trendSeries.some(s => s.tokens.some(v => v > 0))
+    const trendTip = (i: number) => {
+      const day = trendDays[i]
+      if (!day)
+        return ''
+      const items = trendSeries.map(s => ({ s, v: s.tokens[i] ?? 0 })).filter(x => x.v > 0).sort((a, b) => b.v - a.v)
+      const total = items.reduce((a, x) => a + x.v, 0)
+      const parts = [`<b>${esc(fmtLong.format(parseDay(day)))}</b>`, row(L.tipTokens, compact(total))]
+      if (items.length)
+        parts.push(`<div class="sep">${esc(L.tipModels)}</div>`, ...items.map(x => `<div class="row"><span><i class="t-dot" style="background:${x.s.color}"></i>${esc(x.s.name)}</span><span>${esc(compact(x.v))}</span></div>`))
+      return parts.join('')
+    }
+    const trendSvg = () => {
+      if (!hasTrend)
+        return ''
+      const W = 640
+      const H = 210
+      const left = 46
+      const right = 6
+      const top = 10
+      const bottom = 26
+      const n = trendDays.length
+      const sums = trendDays.map((_, i) => trendSeries.reduce((a, s) => a + (s.tokens[i] ?? 0), 0))
+      const raw = Math.max(1, ...sums)
+      // 纵轴取一个整齐的上限：1 / 2 / 2.5 / 5 / 10 × 10^k
+      const pow = 10 ** Math.floor(Math.log10(raw))
+      const max = [1, 2, 2.5, 5, 10].map(f => f * pow).find(v => v >= raw) ?? raw
+      const plotH = H - top - bottom
+      const colW = (W - left - right) / n
+      const barW = Math.min(28, colW * 0.62)
+      const y = (v: number) => top + plotH - (v / max) * plotH
+      const grid = [0, 0.5, 1].map((f) => {
+        const yy = y(max * f).toFixed(1)
+        return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" class="t-grid"/><text x="${left - 8}" y="${yy}" class="t-y" text-anchor="end" dominant-baseline="middle">${esc(f ? compact(max * f) : '0')}</text>`
+      }).join('')
+      const cols = trendDays.map((day, i) => {
+        const x = left + colW * i + (colW - barW) / 2
+        let acc = 0
+        const rects = trendSeries.map((s) => {
+          const v = s.tokens[i] ?? 0
+          if (!v)
+            return ''
+          const y1 = y(acc + v)
+          const h = y(acc) - y1
+          acc += v
+          return `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, h).toFixed(1)}" fill="${s.color}"/>`
+        }).join('')
+        const d = parseDay(day)
+        const label = i % 2 === n % 2 ? '' : `<text x="${(left + colW * i + colW / 2).toFixed(1)}" y="${H - 8}" class="t-x" text-anchor="middle">${d.getMonth() + 1}/${d.getDate()}</text>`
+        // 整列一个透明热区，悬停整列都能出明细
+        return `<g data-i="${i}"><rect x="${(left + colW * i).toFixed(1)}" y="${top}" width="${colW.toFixed(1)}" height="${plotH}" class="t-hit"/>${rects}${label}</g>`
+      }).join('')
+      const legend = trendSeries.map((s) => {
+        const sum = s.tokens.reduce((a, v) => a + v, 0)
+        return `<span><i class="t-dot" style="background:${s.color}"></i>${esc(s.name)} <b>${esc(compact(sum))}</b></span>`
+      }).join('')
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.trendLabel)}">${grid}${cols}</svg><div class="t-legend">${legend}</div>`
+    }
+
     // ---------- 最近动态（GitHub 公开动态归档） ----------
     const daysAgo = (at: string) => (now - new Date(at).getTime()) / 86_400_000
     const feed = (p.activity ?? []).slice(0, 8).map((e) => {
@@ -518,13 +609,15 @@ export function createView(lang: Lang) {
       'models-sources': { html: models0.sources },
       'models': { html: models0.list },
       'embeddings': { text: (u?.embeddings ?? []).map(e => L.embedding(e.model, num(e.builds))).join(' ') },
+      'trend': { html: trendSvg() },
+      'trend-wrap': { hidden: !hasTrend },
       'log': { html: log },
       'timeline': { html: tl0.html },
       'more': { text: tl0.more, hidden: tl0.rest <= 0 },
       'oss-section': { hidden: !items.length },
     }
 
-    return { slots, codeView, aiView, codeTip, aiTip, modelsView, timelineView, initialShown, itemCount: items.length }
+    return { slots, codeView, aiView, codeTip, aiTip, trendTip, modelsView, timelineView, initialShown, itemCount: items.length }
   }
 
   return { L, build }

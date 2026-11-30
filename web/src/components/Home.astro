@@ -1,6 +1,6 @@
 ---
 import type { Lang } from '../i18n'
-import { COVERS, ICONS, loadContent } from '../content'
+import { COVERS, DEFAULT_CONTENT, ICONS, loadContent } from '../content'
 import { COPY } from '../i18n'
 import Base from '../layouts/Base.astro'
 import Activity from './Activity.astro'
@@ -113,13 +113,10 @@ const report = p.report
 
     <section class="reveal" style="--d: 1" data-section="work">
       <h2>{t.work.title}</h2>
-      <p>
+      <p class="work-line">
         {tx(intro.work_before)}
         <Chip name={c.company.name} href={c.company.href} icon={icon(c.company.icon)} />{tx(intro.work_after)}
       </p>
-      <div class="chips">
-        {openSource.map(item => <Chip {...item} />)}
-      </div>
     </section>
 
     <section class="reveal" style="--d: 2" data-section="personality">
@@ -170,7 +167,7 @@ const report = p.report
       </div>
     </section>
 
-    <Activity lang={lang} />
+    <Activity lang={lang} contribs={openSource} lead={tx(intro.oss_lead ?? DEFAULT_CONTENT.intro.oss_lead)} />
 
     <section class="reveal" style="--d: 3" data-section="life">
       <h2>{t.life.title}</h2>
@@ -361,8 +358,12 @@ const report = p.report
 
   /* ---------- sections ---------- */
 
+  /* 句子里的 chip：上下内边距收小，不比行高还高（不把这一行撑开）；
+     -0.2em 时 chip 里的字和两边的字中线对齐（实测相差 0.24px） */
   section p :global(.chip) {
-    vertical-align: -0.3em;
+    vertical-align: -0.2em;
+    padding-top: 0.18em;
+    padding-bottom: 0.18em;
   }
 
   .chips {

@@ -11,6 +11,8 @@ export interface Content {
     lead: Text
     work_before: Text
     work_after: Text
+    /** 「参与的开源项目」那一节开头的一句 */
+    oss_lead: Text
     sign_off: Text
   }
   personality: Personality
@@ -80,7 +82,8 @@ export const DEFAULT_CONTENT: Content = {
       '在北京做软件开发。日常主要用 TypeScript 写 Web，最近在认真学 Rust。',
     ),
     work_before: t('I\'m currently at', '目前在'),
-    work_after: t(', and in my spare time I contribute to open source:', '工作，业余时间给开源项目做贡献：'),
+    work_after: t('.', '工作。'),
+    oss_lead: t('In my spare time I contribute to open source:', '业余时间给开源项目做贡献：'),
     sign_off: t('Have a nice day.', '祝你今天愉快。'),
   },
   personality: {
