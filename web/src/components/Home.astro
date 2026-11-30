@@ -61,13 +61,19 @@ const structured = [
     'inLanguage': t.htmlLang,
     'dateModified': new Date().toISOString(),
     'isPartOf': { '@id': websiteId },
+    // 搜索结果和分享卡片用的封面图（scripts/og-image.py 生成）
+    'primaryImageOfPage': {
+      '@type': 'ImageObject',
+      'url': new URL('/og.png', SITE).href,
+      'width': 1200,
+      'height': 630,
+    },
     'mainEntity': {
       '@type': 'Person',
       '@id': personId,
       'name': 'Zane Liu',
       'alternateName': ['ZaneL1u', 'zaneliu'],
       'url': SITE,
-      'image': new URL('/avatar.jpg', SITE).href,
       'email': 'mailto:hi@zaneliu.me',
       'jobTitle': lang === 'zh' ? '软件工程师' : 'Software Engineer',
       'description': tx(intro.lead),
@@ -86,7 +92,8 @@ const report = p.report
   <Toolbar lang={lang} />
   <main class="page">
     <header class="hero reveal" data-section="hero">
-      <img class="avatar" src="/avatar.jpg" alt="Zane Liu" width="88" height="88" />
+      {/* 头像用背景图而不是 <img>：搜索引擎主要从 <img> 和 og:image 里挑缩略图，避免挑中头像 */}
+      <div class="avatar" role="img" aria-label="Zane Liu"></div>
       <h1 class="serif">
         {intro.hello[lang][0]}<em>Zane</em>{intro.hello[lang][1]}
       </h1>
@@ -293,7 +300,7 @@ const report = p.report
     width: 88px;
     height: 88px;
     border-radius: 50%;
-    object-fit: cover;
+    background: url('/avatar.jpg') center / cover no-repeat;
     box-shadow:
       0 0 0 4px var(--bg),
       0 0 0 5px var(--line),

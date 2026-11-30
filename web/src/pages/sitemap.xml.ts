@@ -8,6 +8,7 @@ export const GET: APIRoute = ({ site }) => {
   const today = new Date().toISOString().slice(0, 10)
   const alternates = [
     ...LANGS.map(l => `    <xhtml:link rel="alternate" hreflang="${COPY[l].htmlLang}" href="${new URL(PATHS[l], base).href}"/>`),
+    `    <xhtml:link rel="alternate" hreflang="zh" href="${new URL(PATHS.zh, base).href}"/>`,
     `    <xhtml:link rel="alternate" hreflang="x-default" href="${new URL('/', base).href}"/>`,
   ].join('\n')
   const urls = LANGS.map(l => `  <url>

@@ -14,7 +14,7 @@ interface Props {
   structured?: Record<string, unknown>[]
 }
 
-const { lang, title, description, image = '/avatar.jpg', structured = [] } = Astro.props
+const { lang, title, description, image = '/og.png', structured = [] } = Astro.props
 // 嵌进 <script>：把 < 转义，避免内容里出现 </script> 截断
 const ld = structured.map(s => JSON.stringify(s).replace(/</g, '\\u003c'))
 const OG_LOCALE: Record<Lang, string> = { en: 'en_US', zh: 'zh_CN' }
@@ -37,6 +37,8 @@ const ogImage = new URL(image, Astro.site)
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     {LANGS.map(l => <link rel="alternate" hreflang={COPY[l].htmlLang} href={new URL(PATHS[l], Astro.site)} />)}
+    {/* 只写 zh-CN 只匹配中国大陆的中文用户；再加一个不限地区的 zh，所有中文用户都指向中文页 */}
+    <link rel="alternate" hreflang="zh" href={new URL(PATHS.zh, Astro.site)} />
     <link rel="alternate" hreflang="x-default" href={new URL('/', Astro.site)} />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#faf9f6" />
@@ -74,7 +76,11 @@ const ogImage = new URL(image, Astro.site)
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:image" content={ogImage} />
-    <meta name="twitter:card" content="summary" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Zane Liu — Software engineer · Beijing" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content={ogImage} />
     {ld.map(json => <script type="application/ld+json" set:html={json} />)}
   </head>
   <body>
