@@ -189,6 +189,7 @@ export function createView(lang: Lang) {
         modelVal: (t: string, r: string) => `${t} token · ${r} 次请求`,
         embedding: (m: string, n: string) => `Embedding：${m}，构建索引 ${n} 次（平台没有记录 embedding 的 token 数）。`,
         trendOther: '其他',
+        trendLog: '纵轴为对数刻度',
         trendLabel: '近 14 天各模型每天的 token',
       }
     : {
@@ -236,6 +237,7 @@ export function createView(lang: Lang) {
         modelVal: (t: string, r: string) => `${t} tokens · ${r} requests`,
         embedding: (m: string, n: string) => `Embeddings: ${m}, ${n} index builds (the platform doesn't record embedding tokens).`,
         trendOther: 'Other',
+        trendLog: 'Log scale',
         trendLabel: 'Daily tokens by model, last 14 days',
       }
   const num = (n: number) => n.toLocaleString(L.locale)
@@ -526,26 +528,48 @@ export function createView(lang: Lang) {
       const top = 12
       const bottom = 26
       const n = trendDays.length
-      const raw = Math.max(1, ...trendSeries.flatMap(s => s.tokens))
-      // 纵轴取一个整齐的上限：1 / 2 / 2.5 / 5 / 10 × 10^k
-      const pow = 10 ** Math.floor(Math.log10(raw))
-      const max = [1, 2, 2.5, 5, 10].map(f => f * pow).find(v => v >= raw) ?? raw
+      // 对数刻度：头部模型的用量比其他模型大一两个数量级，线性刻度下小模型全贴在底部。
+      // 上下限取整到 10 的整数次方，最多跨 5 个数量级；更小的值（含 0）画在最底下
+      const values = trendSeries.flatMap(s => s.tokens).filter(v => v > 0)
+      const hiExp = Math.ceil(Math.log10(Math.max(10, ...values)))
+      const loExp = Math.max(hiExp - 5, Math.floor(Math.log10(Math.min(...values))))
+      const span = Math.max(1, hiExp - loExp)
       const plotH = H - top - bottom
       const colW = (W - left - right) / n
       const xAt = (i: number) => left + colW * i + colW / 2
-      const y = (v: number) => top + plotH - (v / max) * plotH
-      const grid = [0, 0.5, 1].map((f) => {
-        const yy = y(max * f).toFixed(1)
-        return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" class="t-grid"/><text x="${left - 8}" y="${yy}" class="t-y" text-anchor="end" dominant-baseline="middle">${esc(f ? compact(max * f) : '0')}</text>`
+      const y = (v: number) => {
+        const e = v > 0 ? Math.min(hiExp, Math.max(loExp, Math.log10(v))) : loExp
+        return top + plotH - ((e - loExp) / span) * plotH
+      }
+      const grid = Array.from({ length: span + 1 }, (_, k) => loExp + k).map((e) => {
+        const yy = y(10 ** e).toFixed(1)
+        return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" class="t-grid"/><text x="${left - 8}" y="${yy}" class="t-y" text-anchor="end" dominant-baseline="middle">${esc(compact(10 ** e))}</text>`
       }).join('')
       // 排名靠前的线最后画，压在最上面
-      const lines = [...trendSeries].reverse().map(s =>
-        `<path d="${smooth(s.tokens.map((v, i) => [xAt(i), y(v)]))}" stroke="${s.color}" class="t-line"/>`).join('')
+      // 没用到的那天（0）不画到底部：线在这里断开，只连续接有用量的日子；孤立的一天画成一个点
+      const lines = [...trendSeries].reverse().map((s) => {
+        const runs: [number, number][][] = []
+        let cur: [number, number][] = []
+        s.tokens.forEach((v, i) => {
+          if (v > 0) {
+            cur.push([xAt(i), y(v)])
+          }
+          else if (cur.length) {
+            runs.push(cur)
+            cur = []
+          }
+        })
+        if (cur.length)
+          runs.push(cur)
+        return runs.map(r => r.length > 1
+          ? `<path d="${smooth(r)}" stroke="${s.color}" class="t-line"/>`
+          : `<circle cx="${r[0][0].toFixed(1)}" cy="${r[0][1].toFixed(1)}" r="2.5" fill="${s.color}"/>`).join('')
+      }).join('')
       const cols = trendDays.map((day, i) => {
         const x = xAt(i)
         const d = parseDay(day)
         const label = i % 2 === n % 2 ? '' : `<text x="${x.toFixed(1)}" y="${H - 8}" class="t-x" text-anchor="middle">${d.getMonth() + 1}/${d.getDate()}</text>`
-        const dots = trendSeries.map(s => `<circle cx="${x.toFixed(1)}" cy="${y(s.tokens[i] ?? 0).toFixed(1)}" r="3.2" fill="${s.color}" class="t-pt"/>`).join('')
+        const dots = trendSeries.filter(s => (s.tokens[i] ?? 0) > 0).map(s => `<circle cx="${x.toFixed(1)}" cy="${y(s.tokens[i]).toFixed(1)}" r="3.2" fill="${s.color}" class="t-pt"/>`).join('')
         // 整列一个透明热区：悬停显示竖线、各模型的点和当天明细
         return `<g data-i="${i}"><rect x="${(left + colW * i).toFixed(1)}" y="${top}" width="${colW.toFixed(1)}" height="${plotH}" class="t-hit"/><line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${top + plotH}" class="t-guide"/>${dots}${label}</g>`
       }).join('')
@@ -553,7 +577,7 @@ export function createView(lang: Lang) {
         const sum = s.tokens.reduce((a, v) => a + v, 0)
         return `<span><i class="t-dot" style="background:${s.color}"></i>${esc(s.name)} <b>${esc(compact(sum))}</b></span>`
       }).join('')
-      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.trendLabel)}">${grid}${lines}${cols}</svg><div class="t-legend">${legend}</div>`
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.trendLabel)}">${grid}${lines}${cols}</svg><div class="t-legend">${legend}<span class="t-note">${esc(L.trendLog)}</span></div>`
     }
 
     // ---------- 最近动态（GitHub 公开动态归档） ----------
