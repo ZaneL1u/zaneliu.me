@@ -481,51 +481,79 @@ export function createView(lang: Lang) {
         parts.push(`<div class="sep">${esc(L.tipModels)}</div>`, ...items.map(x => `<div class="row"><span><i class="t-dot" style="background:${x.s.color}"></i>${esc(x.s.name)}</span><span>${esc(compact(x.v))}</span></div>`))
       return parts.join('')
     }
+    /** 单调三次曲线（Fritsch–Carlson）：经过每个点、不过冲、不会掉到 0 以下，线比折线平缓 */
+    const smooth = (pts: [number, number][]) => {
+      const n = pts.length
+      if (n < 2)
+        return ''
+      const dx: number[] = []
+      const m: number[] = []
+      for (let i = 0; i < n - 1; i++) {
+        dx.push(pts[i + 1][0] - pts[i][0])
+        m.push((pts[i + 1][1] - pts[i][1]) / dx[i])
+      }
+      const t = pts.map((_, i) => (i === 0 ? m[0] : i === n - 1 ? m[n - 2] : m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2))
+      for (let i = 0; i < n - 1; i++) {
+        if (m[i] === 0) {
+          t[i] = 0
+          t[i + 1] = 0
+          continue
+        }
+        const a = t[i] / m[i]
+        const b = t[i + 1] / m[i]
+        const q = a * a + b * b
+        if (q > 9) {
+          const tau = 3 / Math.sqrt(q)
+          t[i] = tau * a * m[i]
+          t[i + 1] = tau * b * m[i]
+        }
+      }
+      const f = (v: number) => v.toFixed(1)
+      let d = `M${f(pts[0][0])} ${f(pts[0][1])}`
+      for (let i = 0; i < n - 1; i++) {
+        const h = dx[i] / 3
+        d += `C${f(pts[i][0] + h)} ${f(pts[i][1] + t[i] * h)} ${f(pts[i + 1][0] - h)} ${f(pts[i + 1][1] - t[i + 1] * h)} ${f(pts[i + 1][0])} ${f(pts[i + 1][1])}`
+      }
+      return d
+    }
     const trendSvg = () => {
       if (!hasTrend)
         return ''
       const W = 640
       const H = 210
       const left = 46
-      const right = 6
-      const top = 10
+      const right = 10
+      const top = 12
       const bottom = 26
       const n = trendDays.length
-      const sums = trendDays.map((_, i) => trendSeries.reduce((a, s) => a + (s.tokens[i] ?? 0), 0))
-      const raw = Math.max(1, ...sums)
+      const raw = Math.max(1, ...trendSeries.flatMap(s => s.tokens))
       // 纵轴取一个整齐的上限：1 / 2 / 2.5 / 5 / 10 × 10^k
       const pow = 10 ** Math.floor(Math.log10(raw))
       const max = [1, 2, 2.5, 5, 10].map(f => f * pow).find(v => v >= raw) ?? raw
       const plotH = H - top - bottom
       const colW = (W - left - right) / n
-      const barW = Math.min(28, colW * 0.62)
+      const xAt = (i: number) => left + colW * i + colW / 2
       const y = (v: number) => top + plotH - (v / max) * plotH
       const grid = [0, 0.5, 1].map((f) => {
         const yy = y(max * f).toFixed(1)
         return `<line x1="${left}" x2="${W - right}" y1="${yy}" y2="${yy}" class="t-grid"/><text x="${left - 8}" y="${yy}" class="t-y" text-anchor="end" dominant-baseline="middle">${esc(f ? compact(max * f) : '0')}</text>`
       }).join('')
+      // 排名靠前的线最后画，压在最上面
+      const lines = [...trendSeries].reverse().map(s =>
+        `<path d="${smooth(s.tokens.map((v, i) => [xAt(i), y(v)]))}" stroke="${s.color}" class="t-line"/>`).join('')
       const cols = trendDays.map((day, i) => {
-        const x = left + colW * i + (colW - barW) / 2
-        let acc = 0
-        const rects = trendSeries.map((s) => {
-          const v = s.tokens[i] ?? 0
-          if (!v)
-            return ''
-          const y1 = y(acc + v)
-          const h = y(acc) - y1
-          acc += v
-          return `<rect x="${x.toFixed(1)}" y="${y1.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0.5, h).toFixed(1)}" fill="${s.color}"/>`
-        }).join('')
+        const x = xAt(i)
         const d = parseDay(day)
-        const label = i % 2 === n % 2 ? '' : `<text x="${(left + colW * i + colW / 2).toFixed(1)}" y="${H - 8}" class="t-x" text-anchor="middle">${d.getMonth() + 1}/${d.getDate()}</text>`
-        // 整列一个透明热区，悬停整列都能出明细
-        return `<g data-i="${i}"><rect x="${(left + colW * i).toFixed(1)}" y="${top}" width="${colW.toFixed(1)}" height="${plotH}" class="t-hit"/>${rects}${label}</g>`
+        const label = i % 2 === n % 2 ? '' : `<text x="${x.toFixed(1)}" y="${H - 8}" class="t-x" text-anchor="middle">${d.getMonth() + 1}/${d.getDate()}</text>`
+        const dots = trendSeries.map(s => `<circle cx="${x.toFixed(1)}" cy="${y(s.tokens[i] ?? 0).toFixed(1)}" r="3.2" fill="${s.color}" class="t-pt"/>`).join('')
+        // 整列一个透明热区：悬停显示竖线、各模型的点和当天明细
+        return `<g data-i="${i}"><rect x="${(left + colW * i).toFixed(1)}" y="${top}" width="${colW.toFixed(1)}" height="${plotH}" class="t-hit"/><line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${top}" y2="${top + plotH}" class="t-guide"/>${dots}${label}</g>`
       }).join('')
       const legend = trendSeries.map((s) => {
         const sum = s.tokens.reduce((a, v) => a + v, 0)
         return `<span><i class="t-dot" style="background:${s.color}"></i>${esc(s.name)} <b>${esc(compact(sum))}</b></span>`
       }).join('')
-      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.trendLabel)}">${grid}${cols}</svg><div class="t-legend">${legend}</div>`
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(L.trendLabel)}">${grid}${lines}${cols}</svg><div class="t-legend">${legend}</div>`
     }
 
     // ---------- 最近动态（GitHub 公开动态归档） ----------

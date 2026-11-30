@@ -509,8 +509,29 @@ const TEXT = {
     fill: transparent;
   }
 
-  .trend :global(g[data-i]:hover .t-hit) {
-    fill: var(--line);
+  .trend :global(.t-line) {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .trend :global(.t-guide) {
+    stroke: var(--faint);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+    opacity: 0;
+  }
+
+  .trend :global(.t-pt) {
+    opacity: 0;
+    stroke: var(--bg);
+    stroke-width: 1.5;
+  }
+
+  .trend :global(g[data-i]:hover .t-guide),
+  .trend :global(g[data-i]:hover .t-pt) {
+    opacity: 1;
   }
 
   .trend :global(.t-legend) {
