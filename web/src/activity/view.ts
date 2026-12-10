@@ -36,7 +36,8 @@ export type UsageRange = {
 }
 export type Profile = {
   as_of?: string
-  calendar: { start: string, days: number[][] }
+  /** hours：有会话的日子里 24 个小时各开始了几次会话（北京时间） */
+  calendar: { start: string, days: number[][], hours?: Record<string, number[]> }
   years: string[]
   totals: { all: Window, year: Window, month: Window, week: Window }
   since: { ai: string | null, tokens: string | null }
@@ -60,7 +61,7 @@ export type Profile = {
 }
 
 /** 页面里各个 data-slot 的初始内容：html / text 二选一，hidden 表示整块隐藏 */
-export type Slot = { html?: string, text?: string, hidden?: boolean, style?: string }
+export type Slot = { html?: string, text?: string, hidden?: boolean }
 
 const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' } as const
 type Tool = keyof typeof TOOLS
@@ -154,6 +155,13 @@ export function createView(lang: Lang) {
         sentence: (k: string[], tech: string[]) =>
           `${k.length ? `以${k.join('和')}为主` : '各种事情都做了一点'}${tech.length ? `，用到 ${tech.join('、')}` : ''}。`,
         lastYear: '近一年', last6m: '近 6 个月', last3m: '近 3 个月',
+        byWeekday: (tokens: boolean) => ['星期', ` · 日均${tokens ? ' token' : '会话'}`],
+        byHour: ['时段', ' · 日均会话'],
+        weekdays: ['一', '二', '三', '四', '五', '六', '日'],
+        weekdayName: (i: number) => `周${'一二三四五六日'[i]}`,
+        avgTokens: (t: string) => `平均每天 ${t} token`,
+        avgSessions: (n: string) => `平均每天 ${n} 次会话`,
+        hourName: (h: number) => `${h}:00 – ${h + 1}:00`,
         tokensAll: '累计 token', sessionsAll: '累计会话', activeDays: '活跃天数', streak: '连续天数',
         streakValue: (n: number) => `${n} 天`,
         split: (tool: string, n: string, t: string | null) => `${tool} · ${n} 次会话${t ? ` · ${t} token` : ''}`,
@@ -201,6 +209,13 @@ export function createView(lang: Lang) {
         sentence: (k: string[], tech: string[]) =>
           `${k.length ? `Mostly ${k[0]}${k[1] ? `, plus ${k[1]}` : ''}` : 'A mixed bag'}${tech.length ? `. Worked in ${joinWords(tech)}` : ''}.`,
         lastYear: 'Last 12 months', last6m: 'Last 6 months', last3m: 'Last 3 months',
+        byWeekday: (tokens: boolean) => ['Weekday', ` · avg ${tokens ? 'tokens' : 'sessions'}`],
+        byHour: ['Hour', ' · avg sessions'],
+        weekdays: ['M', 'T', 'W', 'T', 'F', 'S', 'S'],
+        weekdayName: (i: number) => ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i],
+        avgTokens: (t: string) => `${t} tokens a day on average`,
+        avgSessions: (n: string) => `${n} sessions a day on average`,
+        hourName: (h: number) => `${h}:00 – ${h + 1}:00`,
         tokensAll: 'tokens, all time', sessionsAll: 'sessions, all time', activeDays: 'active days', streak: 'current streak',
         streakValue: (n: number) => `${n}d`,
         split: (tool: string, n: string, t: string | null) => `${tool} · ${n} sessions${t ? ` · ${t} tokens` : ''}`,
@@ -296,11 +311,6 @@ export function createView(lang: Lang) {
     return cells.join('')
   }
 
-  /** 热力图一共几列（周）：容器按列数限制最大宽度，范围短时格子不会被拉得很大 */
-  function weeks(days: Day[]): number {
-    return days.length ? Math.ceil((parseDay(days[0].date).getDay() + days.length) / 7) : 0
-  }
-
   type YearOption = { key: string, label: string, days: Day[] }
   /** 范围切换：近期几档（默认只有「近一年」）+ 有数据的每一年 */
   function yearOptions(years: string[], all: Day[], recent: [string, string, number][] = [['recent', L.lastYear, 365]]): YearOption[] {
@@ -367,7 +377,6 @@ export function createView(lang: Lang) {
           return L.dayContrib(n, parts)
         }),
         caption: L.codeCaption(o.days.reduce((a, d) => a + commitsOf(d), 0), o.label),
-        weeks: weeks(o.days),
       }
     }
 
@@ -382,6 +391,51 @@ export function createView(lang: Lang) {
       ['m6', L.last6m, 182],
       ['recent', L.lastYear, 365],
     ])
+    // 热力图旁边的两张小柱状图：周一到周日的日均用量、一天里各时段的日均会话数（跟着范围切换）
+    const avgNum = (v: number) => (v >= 10 ? num(Math.round(v)) : trim(v))
+    // 标题分两段：窄的时候只显示前半（「星期」「时段」），单位在悬停提示里
+    const rTitle = ([name, unit]: string[]) => `<span class="r-title">${esc(name)}<span class="r-unit">${esc(unit)}</span></span>`
+    const bars = (vals: number[], labels: string[], tip: (i: number, v: number) => [string, string]) => {
+      const max = Math.max(...vals)
+      const peak = max > 0 ? vals.indexOf(max) : -1
+      const cols = vals.map((v, i) => {
+        const [t, val] = tip(i, v)
+        const h = max > 0 && v > 0 ? Math.max(4, (v / max) * 100) : 0
+        return `<span data-t="${esc(t)}" data-v="${esc(val)}"><i style="height:${h.toFixed(1)}%"${i === peak ? ' class="peak"' : ''}></i></span>`
+      }).join('')
+      return `<div class="r-bars">${cols}</div><div class="r-axis">${labels.map(l => `<span>${esc(l)}</span>`).join('')}</div>`
+    }
+    const rhythm = (list: Day[]) => {
+      // 只算开始统计以后的日子：token 从 since.tokens 起才有，之前的空白日子会把平均值拉低
+      const useTokens = list.some(d => d.tokens > 0)
+      const from = (useTokens ? p.since.tokens : p.since.ai) ?? ''
+      const pool = list.filter(d => d.date >= from)
+      if (!pool.length)
+        return ''
+      const sum = Array.from({ length: 7 }, () => 0)
+      const cnt = Array.from({ length: 7 }, () => 0)
+      for (const d of pool) {
+        const w = (parseDay(d.date).getDay() + 6) % 7 // 周一在前
+        sum[w] += useTokens ? d.tokens : d.sessions
+        cnt[w]++
+      }
+      const week = sum.map((s, i) => (cnt[i] ? s / cnt[i] : 0))
+      const parts = [`<div class="r-chart r-week">${rTitle(L.byWeekday(useTokens))}${bars(week, L.weekdays, (i, v) =>
+        [L.weekdayName(i), useTokens ? L.avgTokens(compact(Math.round(v))) : L.avgSessions(avgNum(v))])}</div>`]
+      const hrs = p.calendar.hours
+      const hourDays = list.filter(d => d.date >= (p.since.ai ?? ''))
+      if (hrs && hourDays.length) {
+        const hour = Array.from({ length: 24 }, () => 0)
+        for (const d of hourDays)
+          (hrs[d.date] ?? []).forEach((v, h) => (hour[h] += v))
+        if (hour.some(v => v > 0)) {
+          const avg = hour.map(v => v / hourDays.length)
+          parts.push(`<div class="r-chart r-hour">${rTitle(L.byHour)}${bars(avg, avg.map((_, h) => (h % 6 ? '' : String(h))), (h, v) =>
+            [L.hourName(h), L.avgSessions(avgNum(v))])}</div>`)
+        }
+      }
+      return parts.join('')
+    }
     const aiView = (key: string) => {
       const o = aiOptions.find(x => x.key === key) ?? aiOptions[0]
       const n = o.days.reduce((a, d) => a + d.sessions, 0)
@@ -389,7 +443,7 @@ export function createView(lang: Lang) {
       return {
         heat: heatmap(o.days, aiValue, d => (d.sessions || d.tokens ? L.dayAi(d.tokens, d.sessions) : L.noAi)),
         caption: L.aiCaption(n, compact(t), o.label),
-        weeks: weeks(o.days),
+        rhythm: rhythm(o.days),
       }
     }
     const totalSessions = all.sessions || 1
@@ -629,7 +683,7 @@ export function createView(lang: Lang) {
         ].join(''),
       },
       'code-tabs': { html: yearTabs(codeOptions, 'recent') },
-      'code-heat': { html: code0.heat, style: `--weeks:${code0.weeks}` },
+      'code-heat': { html: code0.heat },
       'code-caption': { text: code0.caption },
       'feed': { html: feed.join('') },
       'feed-wrap': { hidden: !feed.length },
@@ -647,7 +701,8 @@ export function createView(lang: Lang) {
       <div class="keys">${tools.map(x => `<span><span class="dot" style="background:var(--${x.t})"></span>${esc(L.split(TOOLS[x.t], num(x.sessions), x.tokens ? compact(x.tokens) : null))}</span>`).join('')}</div>`,
       },
       'ai-tabs': { html: yearTabs(aiOptions, 'm3') },
-      'ai-heat': { html: ai0.heat, style: `--weeks:${ai0.weeks}` },
+      'ai-heat': { html: ai0.heat },
+      'ai-rhythm': { html: ai0.rhythm },
       'ai-caption': { text: ai0.caption },
       'ai-since': { text: L.since(p.since.ai, p.since.tokens) },
       'models-section': { hidden: !hasModels },

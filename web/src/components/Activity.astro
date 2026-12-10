@@ -75,7 +75,7 @@ const TEXT = {
     <div class="stats three" data-slot="code-stats" set:html={html('code-stats')} />
     <figure class="heat-wrap">
       <div class="tabs" role="tablist" aria-label={TEXT.years} data-slot="code-tabs" set:html={html('code-tabs')} />
-      <div class="heat" data-slot="code-heat" style={slots['code-heat']?.style} set:html={html('code-heat')} />
+      <div class="heat" data-slot="code-heat" set:html={html('code-heat')} />
       <figcaption>
         <span data-slot="code-caption">{text('code-caption')}</span>
         <span class="legend" aria-hidden="true">
@@ -97,7 +97,10 @@ const TEXT = {
     <div class="split" data-slot="split" set:html={html('split')} />
     <figure class="heat-wrap">
       <div class="tabs" role="tablist" aria-label={TEXT.years} data-slot="ai-tabs" set:html={html('ai-tabs')} />
-      <div class="heat" data-slot="ai-heat" style={slots['ai-heat']?.style} set:html={html('ai-heat')} />
+      <div class="heat-row">
+        <div class="heat" data-slot="ai-heat" set:html={html('ai-heat')} />
+        <div class="rhythm" data-slot="ai-rhythm" set:html={html('ai-rhythm')} />
+      </div>
       <figcaption>
         <span data-slot="ai-caption">{text('ai-caption')}</span>
         <span class="legend" aria-hidden="true">
@@ -305,14 +308,127 @@ const TEXT = {
     grid-auto-flow: column;
     grid-auto-columns: minmax(9px, 1fr);
     gap: 3px;
-    /* 范围短（近 3 / 6 个月）时限制宽度：每列最多约 28px，格子不会被拉得很大 */
-    max-width: calc(var(--weeks, 60) * 31px);
     overflow-x: auto;
     scrollbar-width: none;
   }
 
   .heat::-webkit-scrollbar {
     display: none;
+  }
+
+  /* AI 用量：小格子热力图 + 右边两张小柱状图（按星期、按时段）；放不下时（近一年）柱状图换到下一行 */
+  .heat-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.9rem 1.75rem;
+  }
+
+  .heat-row .heat {
+    flex: 0 1 auto;
+    min-width: 0;
+    grid-auto-columns: 9px;
+  }
+
+  .rhythm {
+    display: flex;
+    flex: 1 1 220px;
+    gap: 1.25rem;
+    min-width: 0;
+  }
+
+  .rhythm:empty {
+    display: none;
+  }
+
+  .rhythm :global(.r-chart) {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    container-type: inline-size;
+  }
+
+  /* 图窄（近 6 个月时右边只剩两百多像素）：标题去掉单位，星期轴只标首尾 */
+  @container (max-width: 90px) {
+    .rhythm :global(.r-unit) {
+      display: none;
+    }
+
+    .rhythm :global(.r-week .r-axis span:not(:first-child, :last-child)) {
+      visibility: hidden;
+    }
+  }
+
+  .rhythm :global(.r-week) {
+    flex: 2;
+  }
+
+  .rhythm :global(.r-hour) {
+    flex: 5;
+  }
+
+  .rhythm :global(.r-title) {
+    margin-bottom: 0.35rem;
+    overflow: hidden;
+    color: var(--faint);
+    font-size: 0.68rem;
+    line-height: 1.2;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .rhythm :global(.r-bars) {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 44px;
+  }
+
+  .rhythm :global(.r-hour .r-bars),
+  .rhythm :global(.r-hour .r-axis) {
+    gap: 1px;
+  }
+
+  .rhythm :global(.r-bars span) {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    height: 100%;
+    border-bottom: 1px solid var(--h0);
+    cursor: default;
+  }
+
+  .rhythm :global(.r-bars i) {
+    display: block;
+    width: 100%;
+    border-radius: 2px 2px 0 0;
+    background: var(--h2);
+    transition: background-color 0.15s;
+  }
+
+  .rhythm :global(.r-bars i.peak),
+  .rhythm :global(.r-bars span:hover i) {
+    background: var(--h4);
+  }
+
+  .rhythm :global(.r-axis) {
+    display: flex;
+    gap: 2px;
+    margin-top: 0.25rem;
+    color: var(--faint);
+    font-size: 0.62rem;
+    line-height: 1;
+  }
+
+  .rhythm :global(.r-axis span) {
+    flex: 1;
+    min-width: 0;
+    overflow: visible;
+    white-space: nowrap;
+  }
+
+  .rhythm :global(.r-week .r-axis span) {
+    text-align: center;
   }
 
   .heat :global(i),
@@ -967,7 +1083,7 @@ const TEXT = {
   }
 
   /** 把一份 view 的初始内容写进各个 slot（只在构建时没渲染的兜底情况下用） */
-  function fill(slots: Record<string, { html?: string, text?: string, hidden?: boolean, style?: string }>) {
+  function fill(slots: Record<string, { html?: string, text?: string, hidden?: boolean }>) {
     for (const [name, s] of Object.entries(slots)) {
       const el = slot(name)
       if (!el)
@@ -978,15 +1094,13 @@ const TEXT = {
         el.textContent = s.text
       if (s.hidden !== undefined)
         el.hidden = s.hidden
-      if (s.style !== undefined)
-        el.setAttribute('style', s.style)
     }
   }
 
   function bind(p: Profile) {
     const v = createView(lang).build(p)
 
-    const heatTabs = (tabsName: string, heatName: string, captionName: string, view: typeof v.codeView, tipFn: (d: string) => string) => {
+    const heatTabs = (tabsName: string, heatName: string, captionName: string, view: (key: string) => { heat: string, caption: string, rhythm?: string }, tipFn: (d: string) => string) => {
       const tabs = slot(tabsName)
       const heat = slot(heatName)
       tabs.addEventListener('click', (e) => {
@@ -996,8 +1110,9 @@ const TEXT = {
         tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b === btn)))
         const out = view(btn.dataset.key!)
         heat.innerHTML = out.heat
-        heat.style.setProperty('--weeks', String(out.weeks))
         slot(captionName).textContent = out.caption
+        if (out.rhythm !== undefined)
+          slot('ai-rhythm').innerHTML = out.rhythm
         scrollHeat(heat)
       })
       const handler = (e: Event) => {
@@ -1023,6 +1138,18 @@ const TEXT = {
     trendEl.addEventListener('click', trendHandler)
     trendEl.addEventListener('mouseleave', () => (tip.hidden = true))
     heatTabs('ai-tabs', 'ai-heat', 'ai-caption', v.aiView, v.aiTip)
+
+    // 按星期 / 按时段的小柱状图：悬停 / 点一根柱子显示具体数字
+    const rhythmEl = slot('ai-rhythm')
+    const escText = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+    const rhythmHandler = (e: Event) => {
+      const bar = (e.target as HTMLElement).closest<HTMLElement>('[data-t]')
+      if (bar)
+        showTip(bar, `<b>${escText(bar.dataset.t!)}</b><div class="row"><span>${escText(bar.dataset.v!)}</span></div>`)
+    }
+    rhythmEl.addEventListener('mouseover', rhythmHandler)
+    rhythmEl.addEventListener('click', rhythmHandler)
+    rhythmEl.addEventListener('mouseleave', () => (tip.hidden = true))
 
     // 日报里当天 GitHub 动态的「展开 / 收起」
     slot('log').addEventListener('click', (e) => {
