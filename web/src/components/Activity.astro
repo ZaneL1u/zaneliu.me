@@ -75,7 +75,7 @@ const TEXT = {
     <div class="stats three" data-slot="code-stats" set:html={html('code-stats')} />
     <figure class="heat-wrap">
       <div class="tabs" role="tablist" aria-label={TEXT.years} data-slot="code-tabs" set:html={html('code-tabs')} />
-      <div class="heat" data-slot="code-heat" set:html={html('code-heat')} />
+      <div class="heat" data-slot="code-heat" style={slots['code-heat']?.style} set:html={html('code-heat')} />
       <figcaption>
         <span data-slot="code-caption">{text('code-caption')}</span>
         <span class="legend" aria-hidden="true">
@@ -97,7 +97,7 @@ const TEXT = {
     <div class="split" data-slot="split" set:html={html('split')} />
     <figure class="heat-wrap">
       <div class="tabs" role="tablist" aria-label={TEXT.years} data-slot="ai-tabs" set:html={html('ai-tabs')} />
-      <div class="heat" data-slot="ai-heat" set:html={html('ai-heat')} />
+      <div class="heat" data-slot="ai-heat" style={slots['ai-heat']?.style} set:html={html('ai-heat')} />
       <figcaption>
         <span data-slot="ai-caption">{text('ai-caption')}</span>
         <span class="legend" aria-hidden="true">
@@ -305,6 +305,8 @@ const TEXT = {
     grid-auto-flow: column;
     grid-auto-columns: minmax(9px, 1fr);
     gap: 3px;
+    /* 范围短（近 3 / 6 个月）时限制宽度：每列最多约 28px，格子不会被拉得很大 */
+    max-width: calc(var(--weeks, 60) * 31px);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -965,7 +967,7 @@ const TEXT = {
   }
 
   /** 把一份 view 的初始内容写进各个 slot（只在构建时没渲染的兜底情况下用） */
-  function fill(slots: Record<string, { html?: string, text?: string, hidden?: boolean }>) {
+  function fill(slots: Record<string, { html?: string, text?: string, hidden?: boolean, style?: string }>) {
     for (const [name, s] of Object.entries(slots)) {
       const el = slot(name)
       if (!el)
@@ -976,6 +978,8 @@ const TEXT = {
         el.textContent = s.text
       if (s.hidden !== undefined)
         el.hidden = s.hidden
+      if (s.style !== undefined)
+        el.setAttribute('style', s.style)
     }
   }
 
@@ -992,6 +996,7 @@ const TEXT = {
         tabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-selected', String(b === btn)))
         const out = view(btn.dataset.key!)
         heat.innerHTML = out.heat
+        heat.style.setProperty('--weeks', String(out.weeks))
         slot(captionName).textContent = out.caption
         scrollHeat(heat)
       })

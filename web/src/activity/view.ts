@@ -60,7 +60,7 @@ export type Profile = {
 }
 
 /** 页面里各个 data-slot 的初始内容：html / text 二选一，hidden 表示整块隐藏 */
-export type Slot = { html?: string, text?: string, hidden?: boolean }
+export type Slot = { html?: string, text?: string, hidden?: boolean, style?: string }
 
 const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor' } as const
 type Tool = keyof typeof TOOLS
@@ -153,7 +153,7 @@ export function createView(lang: Lang) {
         scope: { work: '工作', personal: '个人项目', oss: '开源', other: '其他' } as Record<string, string>,
         sentence: (k: string[], tech: string[]) =>
           `${k.length ? `以${k.join('和')}为主` : '各种事情都做了一点'}${tech.length ? `，用到 ${tech.join('、')}` : ''}。`,
-        lastYear: '近一年',
+        lastYear: '近一年', last6m: '近 6 个月', last3m: '近 3 个月',
         tokensAll: '累计 token', sessionsAll: '累计会话', activeDays: '活跃天数', streak: '连续天数',
         streakValue: (n: number) => `${n} 天`,
         split: (tool: string, n: string, t: string | null) => `${tool} · ${n} 次会话${t ? ` · ${t} token` : ''}`,
@@ -200,7 +200,7 @@ export function createView(lang: Lang) {
         scope: { work: 'work', personal: 'side projects', oss: 'open source', other: 'misc' } as Record<string, string>,
         sentence: (k: string[], tech: string[]) =>
           `${k.length ? `Mostly ${k[0]}${k[1] ? `, plus ${k[1]}` : ''}` : 'A mixed bag'}${tech.length ? `. Worked in ${joinWords(tech)}` : ''}.`,
-        lastYear: 'Last 12 months',
+        lastYear: 'Last 12 months', last6m: 'Last 6 months', last3m: 'Last 3 months',
         tokensAll: 'tokens, all time', sessionsAll: 'sessions, all time', activeDays: 'active days', streak: 'current streak',
         streakValue: (n: number) => `${n}d`,
         split: (tool: string, n: string, t: string | null) => `${tool} · ${n} sessions${t ? ` · ${t} tokens` : ''}`,
@@ -296,11 +296,16 @@ export function createView(lang: Lang) {
     return cells.join('')
   }
 
+  /** 热力图一共几列（周）：容器按列数限制最大宽度，范围短时格子不会被拉得很大 */
+  function weeks(days: Day[]): number {
+    return days.length ? Math.ceil((parseDay(days[0].date).getDay() + days.length) / 7) : 0
+  }
+
   type YearOption = { key: string, label: string, days: Day[] }
-  /** 年份切换：「近一年」+ 有数据的每一年 */
-  function yearOptions(years: string[], all: Day[]): YearOption[] {
+  /** 范围切换：近期几档（默认只有「近一年」）+ 有数据的每一年 */
+  function yearOptions(years: string[], all: Day[], recent: [string, string, number][] = [['recent', L.lastYear, 365]]): YearOption[] {
     return [
-      { key: 'recent', label: L.lastYear, days: all.slice(-365) },
+      ...recent.map(([key, label, n]) => ({ key, label, days: all.slice(-n) })),
       ...years.map(y => ({ key: y, label: y, days: all.filter(d => d.date.startsWith(y)) })),
     ]
   }
@@ -362,6 +367,7 @@ export function createView(lang: Lang) {
           return L.dayContrib(n, parts)
         }),
         caption: L.codeCaption(o.days.reduce((a, d) => a + commitsOf(d), 0), o.label),
+        weeks: weeks(o.days),
       }
     }
 
@@ -370,7 +376,12 @@ export function createView(lang: Lang) {
     // 没有 token 的早期日子按会话数着色（权重压低，有 token 的日子总是更深）
     const aiValue = (d: Day) => d.tokens || d.sessions / 1e6
     const aiFrom = (p.since.ai ?? days[days.length - 1].date).slice(0, 4)
-    const aiOptions = yearOptions(p.years.filter(y => y >= aiFrom), days)
+    // 默认只看近 3 个月，可切到近 6 个月、近一年和往年
+    const aiOptions = yearOptions(p.years.filter(y => y >= aiFrom), days, [
+      ['m3', L.last3m, 91],
+      ['m6', L.last6m, 182],
+      ['recent', L.lastYear, 365],
+    ])
     const aiView = (key: string) => {
       const o = aiOptions.find(x => x.key === key) ?? aiOptions[0]
       const n = o.days.reduce((a, d) => a + d.sessions, 0)
@@ -378,6 +389,7 @@ export function createView(lang: Lang) {
       return {
         heat: heatmap(o.days, aiValue, d => (d.sessions || d.tokens ? L.dayAi(d.tokens, d.sessions) : L.noAi)),
         caption: L.aiCaption(n, compact(t), o.label),
+        weeks: weeks(o.days),
       }
     }
     const totalSessions = all.sessions || 1
@@ -605,7 +617,7 @@ export function createView(lang: Lang) {
     // ---------- 各 slot 的初始内容 ----------
     const c = all.commits
     const code0 = codeView('recent')
-    const ai0 = aiView('recent')
+    const ai0 = aiView('m3')
     const models0 = modelsView('all')
     const tl0 = timelineView(initialShown)
     const slots: Record<string, Slot> = {
@@ -617,7 +629,7 @@ export function createView(lang: Lang) {
         ].join(''),
       },
       'code-tabs': { html: yearTabs(codeOptions, 'recent') },
-      'code-heat': { html: code0.heat },
+      'code-heat': { html: code0.heat, style: `--weeks:${code0.weeks}` },
       'code-caption': { text: code0.caption },
       'feed': { html: feed.join('') },
       'feed-wrap': { hidden: !feed.length },
@@ -634,8 +646,8 @@ export function createView(lang: Lang) {
       <div class="bar">${tools.map(x => `<i style="width:${((x.sessions / totalSessions) * 100).toFixed(2)}%;background:var(--${x.t})"></i>`).join('')}</div>
       <div class="keys">${tools.map(x => `<span><span class="dot" style="background:var(--${x.t})"></span>${esc(L.split(TOOLS[x.t], num(x.sessions), x.tokens ? compact(x.tokens) : null))}</span>`).join('')}</div>`,
       },
-      'ai-tabs': { html: yearTabs(aiOptions, 'recent') },
-      'ai-heat': { html: ai0.heat },
+      'ai-tabs': { html: yearTabs(aiOptions, 'm3') },
+      'ai-heat': { html: ai0.heat, style: `--weeks:${ai0.weeks}` },
       'ai-caption': { text: ai0.caption },
       'ai-since': { text: L.since(p.since.ai, p.since.tokens) },
       'models-section': { hidden: !hasModels },
