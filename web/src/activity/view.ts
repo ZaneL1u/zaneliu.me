@@ -31,7 +31,8 @@ export type OssItem = { kind?: 'pr' | 'own', repo: string, title: string, url?: 
 export type GhEvent = { id: string, type: string, repo: string, created_at: string, action?: string, title?: string, url?: string, ref?: string, ref_type?: string, commits?: number }
 export type Repo = { repo: string, prs: number, stars?: number, description?: string, language?: string | null }
 export type UsageRange = {
-  models: { model: string, tokens: number, requests: number, sources: string[] }[]
+  /** estimated：其中有多少 token 是估算的（Cursor） */
+  models: { model: string, tokens: number, requests: number, sources: string[], estimated?: number }[]
   sources: { source: string, tokens: number, requests: number }[]
 }
 export type Profile = {
@@ -63,8 +64,10 @@ export type Profile = {
 /** 页面里各个 data-slot 的初始内容：html / text 二选一，hidden 表示整块隐藏 */
 export type Slot = { html?: string, text?: string, hidden?: boolean }
 
-const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', antigravity: 'Antigravity' } as const
+const TOOLS = { claude: 'Claude Code', codex: 'Codex', cursor: 'Cursor', antigravity: 'Antigravity', opencode: 'opencode' } as const
 type Tool = keyof typeof TOOLS
+// Cursor 本地不记累计用量，token 是按会话估算的
+const ESTIMATED: Tool[] = ['cursor']
 const STAR = '<svg class="star" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.75.75 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z"/></svg>'
 
 const SOURCE_NAME: Record<string, [string, string]> = {
@@ -164,12 +167,12 @@ export function createView(lang: Lang) {
         hourName: (h: number) => `${h}:00 – ${h + 1}:00`,
         tokensAll: '累计 token', sessionsAll: '累计会话', activeDays: '活跃天数', streak: '连续天数',
         streakValue: (n: number) => `${n} 天`,
-        split: (tool: string, n: string, t: string | null) => `${tool} · ${n} 次会话${t ? ` · ${t} token` : ''}`,
+        split: (tool: string, n: string | null, t: string | null, est: boolean) => `${tool}${n ? ` · ${n} 次会话` : ''}${t ? ` · ${est ? '约 ' : ''}${t} token${est ? '（估算）' : ''}` : ''}`,
         dayAi: (t: number, n: number) => (t ? `${compact(t)} token，${n} 次会话` : `${n} 次会话`),
         noAi: '没有 AI 会话',
         aiCaption: (n: number, t: string, label: string) => `${label}：${n.toLocaleString('zh-CN')} 次会话，共 ${t} token。`,
         since: (s: string | null, t: string | null) =>
-          `会话从 ${s ?? '—'} 开始统计，token 从 ${t ?? '—'} 开始统计：更早的日志没有 token 记录，Cursor 本地也不记录 token。`,
+          `会话从 ${s ?? '—'} 开始统计，token 从 ${t ?? '—'} 开始统计：更早的日志没有 token 记录。Cursor 本地不记录累计用量，它的 token 是根据会话估算的。`,
         sessions: (n: number) => `${n} 次会话`,
         tokens: (t: string) => `${t} token`,
         contrib: (n: number) => `${n} 次贡献`,
@@ -195,6 +198,7 @@ export function createView(lang: Lang) {
         commits: (n: number) => `${n} 个提交`,
         ago: (d: number) => (d < 1 ? '今天' : d < 2 ? '昨天' : d < 30 ? `${Math.floor(d)} 天前` : d < 365 ? `${Math.floor(d / 30)} 个月前` : `${Math.floor(d / 365)} 年前`),
         modelVal: (t: string, r: string) => `${t} token · ${r} 次请求`,
+        estimated: (t: string) => `含估算 ${t}`,
         embedding: (m: string, n: string) => `Embedding：${m}，构建索引 ${n} 次（平台没有记录 embedding 的 token 数）。`,
         trendOther: '其他',
         trendLabel: '近 14 天各模型每天的 token',
@@ -218,12 +222,12 @@ export function createView(lang: Lang) {
         hourName: (h: number) => `${h}:00 – ${h + 1}:00`,
         tokensAll: 'tokens, all time', sessionsAll: 'sessions, all time', activeDays: 'active days', streak: 'current streak',
         streakValue: (n: number) => `${n}d`,
-        split: (tool: string, n: string, t: string | null) => `${tool} · ${n} sessions${t ? ` · ${t} tokens` : ''}`,
+        split: (tool: string, n: string | null, t: string | null, est: boolean) => `${tool}${n ? ` · ${n} sessions` : ''}${t ? ` · ${est ? '~' : ''}${t} tokens${est ? ' (estimated)' : ''}` : ''}`,
         dayAi: (t: number, n: number) => (t ? `${compact(t)} tokens, ${n} sessions` : `${n} sessions`),
         noAi: 'no AI sessions',
         aiCaption: (n: number, t: string, label: string) => `${label}: ${n.toLocaleString('en-US')} sessions, ${t} tokens.`,
         since: (s: string | null, t: string | null) =>
-          `Sessions counted since ${s ?? '—'}, tokens since ${t ?? '—'}. Older logs have no token data, and Cursor doesn't keep it locally.`,
+          `Sessions counted since ${s ?? '—'}, tokens since ${t ?? '—'}. Older logs have no token data. Cursor doesn't record usage locally, so its tokens are estimated from sessions.`,
         sessions: (n: number) => `${n} sessions`,
         tokens: (t: string) => `${t} tokens`,
         contrib: (n: number) => `${n} contributions`,
@@ -249,6 +253,7 @@ export function createView(lang: Lang) {
         commits: (n: number) => `${n} commit${n > 1 ? 's' : ''}`,
         ago: (d: number) => (d < 1 ? 'today' : d < 2 ? 'yesterday' : d < 30 ? `${Math.floor(d)}d ago` : d < 365 ? `${Math.floor(d / 30)}mo ago` : `${Math.floor(d / 365)}y ago`),
         modelVal: (t: string, r: string) => `${t} tokens · ${r} requests`,
+        estimated: (t: string) => `incl. ~${t} estimated`,
         embedding: (m: string, n: string) => `Embeddings: ${m}, ${n} index builds (the platform doesn't record embedding tokens).`,
         trendOther: 'Other',
         trendLabel: 'Daily tokens by model, last 14 days',
@@ -511,7 +516,7 @@ export function createView(lang: Lang) {
       return {
         sources: r.sources.map(s => `<span>${esc(srcName(s.source))} <b>${compact(s.tokens)}</b></span>`).join(''),
         list: r.models.slice(0, 10).map(m => `<li>
-            <span class="m-name">${icon(m.model)}<span>${esc(m.model)}</span><small>${esc(m.sources.map(srcName).join(' · '))}</small></span>
+            <span class="m-name">${icon(m.model)}<span>${esc(m.model)}</span><small>${esc([...m.sources.map(srcName), ...(m.estimated ? [L.estimated(compact(m.estimated))] : [])].join(' · '))}</small></span>
             <span class="m-val">${esc(L.modelVal(compact(m.tokens), num(m.requests)))}</span>
             <span class="m-bar"><i style="width:${Math.max(1, (m.tokens / max) * 100).toFixed(2)}%;background:${color(m.model)}"></i></span>
           </li>`).join(''),
@@ -698,7 +703,7 @@ export function createView(lang: Lang) {
       'split': {
         html: `
       <div class="bar">${tools.map(x => `<i style="width:${((x.sessions / totalSessions) * 100).toFixed(2)}%;background:var(--${x.t})"></i>`).join('')}</div>
-      <div class="keys">${tools.map(x => `<span><span class="dot" style="background:var(--${x.t})"></span>${esc(L.split(TOOLS[x.t], num(x.sessions), x.tokens ? compact(x.tokens) : null))}</span>`).join('')}</div>`,
+      <div class="keys">${tools.map(x => `<span><span class="dot" style="background:var(--${x.t})"></span>${esc(L.split(TOOLS[x.t], x.sessions ? num(x.sessions) : null, x.tokens ? compact(x.tokens) : null, ESTIMATED.includes(x.t)))}</span>`).join('')}</div>`,
       },
       'ai-tabs': { html: yearTabs(aiOptions, 'm3') },
       'ai-heat': { html: ai0.heat },
